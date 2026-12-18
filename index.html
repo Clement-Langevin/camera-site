@@ -229,8 +229,7 @@
 
 <script>
   // ====== CONFIG ======
-  const ADRESSE_TD = "ws://localhost:9980";  // IP du PC TouchDesigner si différent
-  const BON_CODE   = "1234";
+  const ADRESSE_RELAIS = "wss://relais-reset.onrender.com";
 
   // ====== NEIGE TV ======
   const canvas = document.getElementById("snow");
@@ -252,7 +251,7 @@
       d[i+3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-    setTimeout(() => requestAnimationFrame(neige), 50); // ~20 fps, plus "vieille TV"
+    setTimeout(() => requestAnimationFrame(neige), 50);
   }
   neige();
 
@@ -266,375 +265,79 @@
   setInterval(horloge, 1000);
   horloge();
 
-  // ====== WEBSOCKET VERS TOUCHDESIGNER ======
+  // ====== CONNEXION AU RELAIS ======
   let ws;
   const ledLink = document.getElementById("ledLink");
-
-  function connecter() {
-    ws = new WebSocket(ADRESSE_TD);
-    ws.onopen  = () => { ledLink.className = "led on-green"; };
-    ws.onclose = () => {
-      ledLink.className = "led on-red";
-      setTimeout(connecter, 2000);
-    };
-    ws.onerror = () => { ledLink.className = "led on-red"; };
-  }
-  ledLink.className = "led on-red";
-  connecter();
-
-  // ====== VÉRIFICATION DU CODE ======
   const msg = document.getElementById("message");
   const screen = document.getElementById("screen");
   const input = document.getElementById("code");
+  let tdConnecte = false;
 
   function afficher(texte, classe) {
     msg.textContent = texte;
     msg.className = classe;
+    clearTimeout(afficher.t);
+    afficher.t = setTimeout(() => { msg.textContent = ""; }, 3500);
   }
 
-  function verifier() {
-    const code = input.value.trim();
-
-    if (code === BON_CODE) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send("reset");
-        afficher("ACCÈS AUTORISÉ — RESET ENVOYÉ", "ok");
-        document.body.classList.remove("flash");
-        void document.body.offsetWidth;
-        document.body.classList.add("flash");
-      } else {
-        afficher("CODE OK — LIAISON TD INDISPONIBLE", "warn");
-      }
-    } else {
-      afficher("ACCÈS REFUSÉ", "bad");
-      screen.classList.remove("glitch");
-      void screen.offsetWidth;
-      screen.classList.add("glitch");
-    }
-    input.value = "";
-    setTimeout(() => { msg.textContent = ""; }, 3500);
+  function majLed(relaisOk) {
+    if (!relaisOk) ledLink.className = "led on-red";
+    else ledLink.className = tdConnecte ? "led on-green" : "led on-amber";
   }
-
-  input.addEventListener("keydown", e => {
-    if (e.key === "Enter") verifier();
-  });
-</script>
-</body>
-</html><!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CAM 04</title>
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
-
-  * { box-sizing: border-box; }
-
-  html, body {
-    margin: 0;
-    height: 100%;
-    background: #000;
-    overflow: hidden;
-    font-family: 'VT323', 'Courier New', monospace;
-    color: #b8ffc8;
-  }
-
-  /* Neige TV (canvas) */
-  #snow {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0.16;
-    z-index: 0;
-  }
-
-  /* Scanlines + vignettage */
-  .crt::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    background: repeating-linear-gradient(
-      to bottom,
-      rgba(0,0,0,0) 0px,
-      rgba(0,0,0,0) 2px,
-      rgba(0,0,0,0.28) 3px
-    );
-    pointer-events: none;
-    z-index: 5;
-  }
-  .crt::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(0,0,0,0.85) 100%);
-    pointer-events: none;
-    z-index: 6;
-  }
-
-  /* Barre de balayage qui descend */
-  .sweep {
-    position: fixed;
-    left: 0; right: 0;
-    height: 90px;
-    background: linear-gradient(to bottom, rgba(180,255,200,0), rgba(180,255,200,0.05), rgba(180,255,200,0));
-    animation: sweep 7s linear infinite;
-    pointer-events: none;
-    z-index: 4;
-  }
-  @keyframes sweep {
-    from { top: -100px; }
-    to   { top: 100%; }
-  }
-
-  /* Léger tremblement de l'image */
-  .screen {
-    position: relative;
-    z-index: 2;
-    height: 100%;
-    padding: 28px 36px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    animation: flicker 0.15s infinite;
-    text-shadow: 0 0 6px rgba(120,255,160,0.55);
-  }
-  @keyframes flicker {
-    0%   { opacity: 0.97; transform: translateX(0); }
-    50%  { opacity: 1;    transform: translateX(0.5px); }
-    100% { opacity: 0.96; transform: translateX(-0.5px); }
-  }
-
-  /* HUD haut */
-  .top, .bottom {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    font-size: 26px;
-    letter-spacing: 2px;
-  }
-  .rec { display: flex; align-items: center; gap: 10px; }
-  .rec-dot {
-    width: 14px; height: 14px;
-    border-radius: 50%;
-    background: #ff2a2a;
-    box-shadow: 0 0 10px #ff2a2a;
-    animation: blink 1.2s steps(1) infinite;
-  }
-  @keyframes blink { 50% { opacity: 0; } }
-
-  /* Centre */
-  .center {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 18px;
-  }
-  .center h1 {
-    font-weight: normal;
-    font-size: 40px;
-    letter-spacing: 6px;
-    margin: 0;
-    text-align: center;
-  }
-  .center small { font-size: 20px; opacity: 0.7; letter-spacing: 3px; }
-
-  .field {
-    display: flex;
-    align-items: center;
-    border: 1px solid rgba(160,255,190,0.6);
-    background: rgba(0,20,8,0.55);
-    padding: 6px 14px;
-    box-shadow: 0 0 14px rgba(100,255,150,0.15) inset;
-  }
-  .field span { font-size: 32px; margin-right: 10px; }
-  #code {
-    background: transparent;
-    border: none;
-    outline: none;
-    font-family: inherit;
-    font-size: 38px;
-    color: #d8ffe0;
-    width: 260px;
-    letter-spacing: 10px;
-    text-shadow: 0 0 8px rgba(120,255,160,0.8);
-    caret-color: #b8ffc8;
-  }
-  button {
-    font-family: inherit;
-    font-size: 26px;
-    letter-spacing: 4px;
-    color: #b8ffc8;
-    background: rgba(0,20,8,0.6);
-    border: 1px solid rgba(160,255,190,0.6);
-    padding: 6px 30px;
-    cursor: pointer;
-    text-shadow: 0 0 6px rgba(120,255,160,0.6);
-  }
-  button:hover { background: rgba(120,255,160,0.15); }
-  button:active { transform: translateY(1px); }
-
-  #message {
-    height: 34px;
-    font-size: 26px;
-    letter-spacing: 3px;
-  }
-  .ok  { color: #7dff9a; }
-  .bad { color: #ff4a4a; text-shadow: 0 0 8px rgba(255,60,60,0.7); }
-  .warn{ color: #ffcf5a; }
-
-  /* LEDs */
-  .leds { display: flex; gap: 18px; font-size: 18px; opacity: 0.9; }
-  .led { display: flex; align-items: center; gap: 6px; }
-  .led i {
-    width: 10px; height: 10px; border-radius: 50%;
-    background: #333;
-    display: inline-block;
-  }
-  .led.on-green i { background: #36ff6b; box-shadow: 0 0 8px #36ff6b; }
-  .led.on-red i   { background: #ff2a2a; box-shadow: 0 0 8px #ff2a2a; }
-  .led.on-amber i { background: #ffb02a; box-shadow: 0 0 8px #ffb02a; animation: blink 2s steps(1) infinite; }
-
-  /* Effet de glitch quand erreur */
-  .glitch { animation: glitch 0.35s steps(2) 1; }
-  @keyframes glitch {
-    0%   { transform: translate(0,0);    filter: none; }
-    20%  { transform: translate(-6px,2px); filter: hue-rotate(90deg) contrast(1.6); }
-    40%  { transform: translate(5px,-3px); }
-    60%  { transform: translate(-3px,1px); filter: invert(0.15); }
-    100% { transform: translate(0,0);    filter: none; }
-  }
-
-  /* Flash quand reset envoyé */
-  .flash { animation: flash 0.6s ease-out 1; }
-  @keyframes flash {
-    0%   { background: rgba(200,255,215,0.55); }
-    100% { background: transparent; }
-  }
-</style>
-</head>
-<body class="crt">
-
-<canvas id="snow"></canvas>
-<div class="sweep"></div>
-
-<div class="screen" id="screen">
-
-  <div class="top">
-    <div class="rec"><div class="rec-dot"></div> REC</div>
-    <div>CAM 04 — SECTEUR B</div>
-    <div id="time">00:00:00</div>
-  </div>
-
-  <div class="center">
-    <h1>ACCÈS RESTREINT</h1>
-    <small>ENTRER LE CODE D'AUTORISATION</small>
-    <div class="field">
-      <span>></span>
-      <input type="text" id="code" maxlength="12" autocomplete="off" spellcheck="false" autofocus>
-    </div>
-    <button onclick="verifier()">VALIDER</button>
-    <div id="message"></div>
-  </div>
-
-  <div class="bottom">
-    <div class="leds">
-      <div class="led on-green"><i></i>PWR</div>
-      <div class="led" id="ledLink"><i></i>LINK</div>
-      <div class="led on-amber"><i></i>SIG</div>
-    </div>
-    <div id="date">--/--/----</div>
-  </div>
-
-</div>
-
-<script>
-  // ====== CONFIG ======
-  const ADRESSE_TD = "ws://localhost:9980";  // IP du PC TouchDesigner si différent
-  const BON_CODE   = "1234";
-
-  // ====== NEIGE TV ======
-  const canvas = document.getElementById("snow");
-  const ctx = canvas.getContext("2d");
-  function resize() {
-    canvas.width = Math.floor(window.innerWidth / 3);
-    canvas.height = Math.floor(window.innerHeight / 3);
-  }
-  resize();
-  window.addEventListener("resize", resize);
-
-  function neige() {
-    const w = canvas.width, h = canvas.height;
-    const img = ctx.createImageData(w, h);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = Math.random() * 255;
-      d[i] = d[i+1] = d[i+2] = v;
-      d[i+3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    setTimeout(() => requestAnimationFrame(neige), 50); // ~20 fps, plus "vieille TV"
-  }
-  neige();
-
-  // ====== HORLOGE ======
-  function horloge() {
-    const n = new Date();
-    const p = x => String(x).padStart(2, "0");
-    document.getElementById("time").textContent = `${p(n.getHours())}:${p(n.getMinutes())}:${p(n.getSeconds())}`;
-    document.getElementById("date").textContent = `${p(n.getDate())}/${p(n.getMonth()+1)}/${n.getFullYear()}`;
-  }
-  setInterval(horloge, 1000);
-  horloge();
-
-  // ====== WEBSOCKET VERS TOUCHDESIGNER ======
-  let ws;
-  const ledLink = document.getElementById("ledLink");
 
   function connecter() {
-    ws = new WebSocket(ADRESSE_TD);
-    ws.onopen  = () => { ledLink.className = "led on-green"; };
+    ws = new WebSocket(ADRESSE_RELAIS);
+
+    ws.onopen = () => majLed(true);
+
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+
+      if (m.type === "etat") {
+        tdConnecte = m.td;
+        majLed(true);
+      }
+
+      if (m.type === "resultat") {
+        if (m.ok && m.td !== false) {
+          afficher("ACCÈS AUTORISÉ — RESET ENVOYÉ", "ok");
+          document.body.classList.remove("flash");
+          void document.body.offsetWidth;
+          document.body.classList.add("flash");
+        } else if (m.ok && m.td === false) {
+          afficher("CODE OK — LIAISON TD INDISPONIBLE", "warn");
+        } else if (m.raison === "limite") {
+          afficher("TROP D'ESSAIS — PATIENTEZ", "warn");
+        } else {
+          afficher("ACCÈS REFUSÉ", "bad");
+          screen.classList.remove("glitch");
+          void screen.offsetWidth;
+          screen.classList.add("glitch");
+        }
+      }
+    };
+
     ws.onclose = () => {
-      ledLink.className = "led on-red";
+      tdConnecte = false;
+      majLed(false);
       setTimeout(connecter, 2000);
     };
-    ws.onerror = () => { ledLink.className = "led on-red"; };
+    ws.onerror = () => majLed(false);
   }
-  ledLink.className = "led on-red";
+  majLed(false);
   connecter();
 
-  // ====== VÉRIFICATION DU CODE ======
-  const msg = document.getElementById("message");
-  const screen = document.getElementById("screen");
-  const input = document.getElementById("code");
-
-  function afficher(texte, classe) {
-    msg.textContent = texte;
-    msg.className = classe;
-  }
-
+  // ====== ENVOI DU CODE ======
   function verifier() {
     const code = input.value.trim();
-
-    if (code === BON_CODE) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send("reset");
-        afficher("ACCÈS AUTORISÉ — RESET ENVOYÉ", "ok");
-        document.body.classList.remove("flash");
-        void document.body.offsetWidth;
-        document.body.classList.add("flash");
-      } else {
-        afficher("CODE OK — LIAISON TD INDISPONIBLE", "warn");
-      }
+    if (!code) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "code", code: code }));
     } else {
-      afficher("ACCÈS REFUSÉ", "bad");
-      screen.classList.remove("glitch");
-      void screen.offsetWidth;
-      screen.classList.add("glitch");
+      afficher("SERVEUR INJOIGNABLE", "warn");
     }
     input.value = "";
-    setTimeout(() => { msg.textContent = ""; }, 3500);
   }
 
   input.addEventListener("keydown", e => {
